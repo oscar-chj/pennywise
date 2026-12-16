@@ -447,6 +447,14 @@
     }
   },
 
+  "functions": {
+    // All three require a signed-in user; delete-account uses the service role
+    // only after verifying the caller's JWT.
+    "process-receipt": { "verify_jwt": true },
+    "generate-savings": { "verify_jwt": true },
+    "delete-account": { "verify_jwt": true }
+  },
+
   "edge_runtime": {
     "enabled": true,
     // Supported request policies: `oneshot`, `per_worker`.
