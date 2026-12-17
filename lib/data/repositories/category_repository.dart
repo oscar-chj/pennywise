@@ -38,10 +38,11 @@ class CategoryRepository with RemotePush {
         .getSingleOrNull();
   }
 
-  Future<void> _markSynced(String id) async {
-    await (_db.update(_db.categories)..where((t) => t.id.equals(id))).write(
-      const CategoriesCompanion(syncStatus: Value('synced')),
-    );
+  Future<void> _markSynced(String id, String sentTs) async {
+    await (_db.update(_db.categories)..where(
+          (t) => t.id.equals(id) & t.updatedAt.equals(sentTs),
+        ))
+        .write(const CategoriesCompanion(syncStatus: Value('synced')));
   }
 
   /// Predefined categories plus the user's custom ones (§6.2).
@@ -92,20 +93,13 @@ class CategoryRepository with RemotePush {
           ),
         );
 
+    final row = (await _local(id))!;
     await push(
-      () => _remote.insert({
-        'id': id,
-        'name': cleanName,
-        'type': type.wire,
-        'icon': cleanIcon,
-        'color': cleanColor,
-        'created_at': timestamp(now),
-        'updated_at': timestamp(now),
-      }),
-      () => _markSynced(id),
+      () => _remote.insert(categoryWire(row)),
+      () => _markSynced(id, row.updatedAt),
     );
 
-    return (await _local(id))!.domain;
+    return row.domain;
   }
 
   Future<Category> updateCategory({
@@ -155,7 +149,10 @@ class CategoryRepository with RemotePush {
     await (_db.update(
       _db.categories,
     )..where((t) => t.id.equals(id))).write(companion);
-    await push(() => _remote.patch(id, changes), () => _markSynced(id));
+    await push(
+      () => _remote.patch(id, changes),
+      () => _markSynced(id, timestamp(now)),
+    );
     return (await _local(id))!.domain;
   }
 
@@ -232,7 +229,7 @@ class CategoryRepository with RemotePush {
     // same change server-side, and a later re-push is idempotent.
     await push(
       () => _remote.deleteCategory(id, reassignToId),
-      () => _markSynced(id),
+      () => _markSynced(id, now),
     );
   }
 }

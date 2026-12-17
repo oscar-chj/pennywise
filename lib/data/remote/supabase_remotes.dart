@@ -8,6 +8,10 @@ import 'remotes.dart';
 
 /// Thin Supabase implementation of the remote interfaces. Every SDK call is
 /// wrapped by [_guard] so repositories only ever see [RepositoryFailure].
+///
+/// Row writes are upserts on `id`: the sync engine can push the same row while
+/// a repository's own call is in flight, and an upsert makes that idempotent
+/// instead of a `23505` the caller cannot act on (§8).
 class SupabaseAuthRemote implements AuthRemote {
   SupabaseAuthRemote(this._client);
 
@@ -87,7 +91,7 @@ class SupabaseProfilesRemote implements ProfilesRemote {
 
   @override
   Future<void> insert(Map<String, Object?> row) => _guard(() async {
-    await _client.from('profiles').insert(row);
+    await _client.from('profiles').upsert(row, onConflict: 'id');
   });
 
   @override
@@ -109,7 +113,7 @@ class SupabaseCategoriesRemote implements CategoriesRemote {
 
   @override
   Future<void> insert(Map<String, Object?> row) => _guard(() async {
-    await _client.from('categories').insert(row);
+    await _client.from('categories').upsert(row, onConflict: 'id');
   });
 
   @override
@@ -135,7 +139,7 @@ class SupabaseTransactionsRemote implements TransactionsRemote {
 
   @override
   Future<void> insert(Map<String, Object?> row) => _guard(() async {
-    await _client.from('transactions').insert(row);
+    await _client.from('transactions').upsert(row, onConflict: 'id');
   });
 
   @override
@@ -167,7 +171,7 @@ class SupabaseBudgetsRemote implements BudgetsRemote {
 
   @override
   Future<void> insert(Map<String, Object?> row) => _guard(() async {
-    await _client.from('budgets').insert(row);
+    await _client.from('budgets').upsert(row, onConflict: 'id');
   });
 
   @override
@@ -189,7 +193,7 @@ class SupabaseReceiptsRemote implements ReceiptsRemote {
 
   @override
   Future<void> insert(Map<String, Object?> row) => _guard(() async {
-    await _client.from('receipts').insert(row);
+    await _client.from('receipts').upsert(row, onConflict: 'id');
   });
 
   @override
@@ -254,7 +258,7 @@ class SupabaseReceiptItemsRemote implements ReceiptItemsRemote {
 
   @override
   Future<void> insertAll(List<Map<String, Object?>> rows) => _guard(() async {
-    await _client.from('receipt_items').insert(rows);
+    await _client.from('receipt_items').upsert(rows, onConflict: 'id');
   });
 
   @override
@@ -283,7 +287,7 @@ class SupabaseSavingsRemote implements SavingsRemote {
 
   @override
   Future<void> insertAll(List<Map<String, Object?>> rows) => _guard(() async {
-    await _client.from('savings_suggestions').insert(rows);
+    await _client.from('savings_suggestions').upsert(rows, onConflict: 'id');
   });
 
   @override
@@ -309,6 +313,51 @@ class SupabaseSavingsRemote implements SavingsRemote {
       body: {'months_back': monthsBack},
     );
   });
+}
+
+/// The sync engine's transport. Table names come from `sync_tables.dart`; RLS
+/// decides what a user can read or write, so there is no user filter here.
+class SupabaseSyncRemote implements SyncRemote {
+  SupabaseSyncRemote(this._client);
+
+  final SupabaseClient _client;
+
+  @override
+  Future<List<Map<String, dynamic>>> pull(
+    String table, {
+    String? updatedAtGte,
+    String? afterTs,
+    String? afterId,
+    int limit = 1000,
+  }) => _guard(() async {
+    var query = _client.from(table).select();
+    if (afterTs != null) {
+      // Keyset, not offset: a bulk push stamps many rows with one timestamp,
+      // so offset paging can skip rows that shifted under the cursor.
+      query = query.or(
+        'updated_at.gt.$afterTs,and(updated_at.eq.$afterTs,id.gt.$afterId)',
+      );
+    } else if (updatedAtGte != null) {
+      query = query.gte('updated_at', updatedAtGte);
+    }
+    final rows = await query.order('updated_at').order('id').limit(limit);
+    return [for (final row in rows) Map<String, dynamic>.from(row)];
+  });
+
+  @override
+  Future<List<Map<String, dynamic>>> upsert(
+    String table,
+    List<Map<String, Object?>> rows,
+  ) async {
+    if (rows.isEmpty) return const [];
+    return _guard(() async {
+      final stored = await _client
+          .from(table)
+          .upsert(rows, onConflict: 'id')
+          .select();
+      return [for (final row in stored) Map<String, dynamic>.from(row)];
+    });
+  }
 }
 
 Future<T> _guard<T>(Future<T> Function() body) async {

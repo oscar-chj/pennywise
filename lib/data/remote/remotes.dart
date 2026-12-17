@@ -1,7 +1,24 @@
 import '../../domain/models.dart';
 
-/// Only the calls the repositories actually make. Reads come from Drift, so
-/// the pull-side GETs wait for the sync engine (§7.9).
+/// The calls the repositories make. The sync engine has its own cross-table
+/// seam, [SyncRemote], because sync is not per-repository work (§7.9, §8).
+
+/// One page of a pull or a batch upsert. The engine owns cursors and the
+/// per-table row shapes; this only moves rows.
+abstract class SyncRemote {
+  Future<List<Map<String, dynamic>>> pull(
+    String table, {
+    String? updatedAtGte,
+    String? afterTs,
+    String? afterId,
+    int limit = 1000,
+  });
+
+  Future<List<Map<String, dynamic>>> upsert(
+    String table,
+    List<Map<String, Object?>> rows,
+  );
+}
 
 abstract class ProfilesRemote {
   Future<Map<String, dynamic>?> fetch(String id);

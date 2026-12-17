@@ -36,10 +36,11 @@ class TransactionRepository with RemotePush {
           ))
           .getSingleOrNull();
 
-  Future<void> _markSynced(String id) async {
-    await (_db.update(_db.transactions)..where((t) => t.id.equals(id))).write(
-      const TransactionsCompanion(syncStatus: Value('synced')),
-    );
+  Future<void> _markSynced(String id, String sentTs) async {
+    await (_db.update(_db.transactions)..where(
+          (t) => t.id.equals(id) & t.updatedAt.equals(sentTs),
+        ))
+        .write(const TransactionsCompanion(syncStatus: Value('synced')));
   }
 
   Future<Transaction> createTransaction({
@@ -73,21 +74,13 @@ class TransactionRepository with RemotePush {
           ),
         );
 
+    final row = (await _local(id))!;
     await push(
-      () => _remote.insert({
-        'id': id,
-        'type': type.wire,
-        'amount': centsToJson(amountCents),
-        'transaction_date': date,
-        'category_id': categoryId,
-        'note': noteText,
-        'created_at': timestamp(now),
-        'updated_at': timestamp(now),
-      }),
-      () => _markSynced(id),
+      () => _remote.insert(transactionWire(row)),
+      () => _markSynced(id, row.updatedAt),
     );
 
-    return (await _local(id))!.domain;
+    return row.domain;
   }
 
   Future<List<Transaction>> getTransactions({
@@ -240,7 +233,10 @@ class TransactionRepository with RemotePush {
     await (_db.update(
       _db.transactions,
     )..where((t) => t.id.equals(id))).write(companion);
-    await push(() => _remote.patch(id, changes), () => _markSynced(id));
+    await push(
+      () => _remote.patch(id, changes),
+      () => _markSynced(id, timestamp(now)),
+    );
     return (await _local(id))!.domain;
   }
 
@@ -312,17 +308,21 @@ class TransactionRepository with RemotePush {
       },
       () async {
         await _db.transaction(() async {
-          await (_db.update(_db.transactions)..where((t) => t.id.equals(id)))
+          await (_db.update(_db.transactions)..where(
+                (t) => t.id.equals(id) & t.updatedAt.equals(now),
+              ))
               .write(const TransactionsCompanion(syncStatus: Value('synced')));
-          await (_db.update(_db.receipts)
-                ..where((t) => t.transactionId.equals(id)))
+          await (_db.update(_db.receipts)..where(
+                (t) => t.transactionId.equals(id) & t.updatedAt.equals(now),
+              ))
               .write(const ReceiptsCompanion(syncStatus: Value('synced')));
           if (receiptIds.isNotEmpty) {
-            await (_db.update(
-              _db.receiptItems,
-            )..where((t) => t.receiptId.isIn(receiptIds))).write(
-              const ReceiptItemsCompanion(syncStatus: Value('synced')),
-            );
+            await (_db.update(_db.receiptItems)..where(
+                  (t) => t.receiptId.isIn(receiptIds) & t.updatedAt.equals(now),
+                ))
+                .write(
+                  const ReceiptItemsCompanion(syncStatus: Value('synced')),
+                );
           }
         });
       },

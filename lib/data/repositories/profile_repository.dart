@@ -29,10 +29,11 @@ class ProfileRepository with RemotePush {
     _db.profiles,
   )..where((t) => t.id.equals(id))).getSingleOrNull();
 
-  Future<void> _markSynced(String id) async {
-    await (_db.update(_db.profiles)..where((t) => t.id.equals(id))).write(
-      const ProfilesCompanion(syncStatus: Value('synced')),
-    );
+  Future<void> _markSynced(String id, String sentTs) async {
+    await (_db.update(_db.profiles)..where(
+          (t) => t.id.equals(id) & t.updatedAt.equals(sentTs),
+        ))
+        .write(const ProfilesCompanion(syncStatus: Value('synced')));
   }
 
   /// The DB trigger creates the row on sign-up; this is the §6.1 fallback and
@@ -87,20 +88,13 @@ class ProfileRepository with RemotePush {
           mode: InsertMode.insertOrReplace,
         );
 
+    final row = (await _local(uid))!;
     await push(
-      () => _remote.insert({
-        'id': uid,
-        'display_name': ?name,
-        'currency': code,
-        if (hourlyWageCents != null)
-          'hourly_wage': centsToJson(hourlyWageCents),
-        'created_at': timestamp(now),
-        'updated_at': timestamp(now),
-      }),
-      () => _markSynced(uid),
+      () => _remote.insert(profileWire(row)),
+      () => _markSynced(uid, row.updatedAt),
     );
 
-    return (await _local(uid))!.domain;
+    return row.domain;
   }
 
   Future<Profile> updateProfile({
@@ -143,7 +137,10 @@ class ProfileRepository with RemotePush {
     await (_db.update(
       _db.profiles,
     )..where((t) => t.id.equals(uid))).write(companion);
-    await push(() => _remote.patch(uid, changes), () => _markSynced(uid));
+    await push(
+      () => _remote.patch(uid, changes),
+      () => _markSynced(uid, timestamp(now)),
+    );
     return (await _local(uid))!.domain;
   }
 

@@ -9,6 +9,8 @@ class AuthRepository {
 
   AuthAccount? get currentUser => _remote.currentUser;
 
+  String? get currentUserId => currentUser?.id;
+
   Stream<AuthAccount?> get authStateChanges => _remote.authStateChanges;
 
   Future<void> signUp({

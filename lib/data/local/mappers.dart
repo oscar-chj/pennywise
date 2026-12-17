@@ -213,6 +213,93 @@ SavingsSuggestionsCompanion savingsSuggestionCompanion(
   syncStatus: const Value('synced'),
 );
 
+// Drift rows -> PostgREST rows (push). `user_id` is deliberately absent: the
+// column defaults to auth.uid() and RLS rejects anything else.
+
+Map<String, Object?> profileWire(ProfileRow r) => {
+  'id': r.id,
+  'display_name': r.displayName,
+  'currency': r.currency,
+  'hourly_wage': _centsJsonOrNull(r.hourlyWageCents),
+  'created_at': r.createdAt,
+  'updated_at': r.updatedAt,
+};
+
+Map<String, Object?> categoryWire(CategoryRow r) => {
+  'id': r.id,
+  'name': r.name,
+  'type': r.type,
+  'icon': r.icon,
+  'color': r.color,
+  'created_at': r.createdAt,
+  'updated_at': r.updatedAt,
+  'deleted_at': r.deletedAt,
+};
+
+Map<String, Object?> transactionWire(TransactionRow r) => {
+  'id': r.id,
+  'type': r.type,
+  'amount': centsToJson(r.amountCents),
+  'transaction_date': r.transactionDate,
+  'category_id': r.categoryId,
+  'note': r.note,
+  'created_at': r.createdAt,
+  'updated_at': r.updatedAt,
+  'deleted_at': r.deletedAt,
+};
+
+Map<String, Object?> budgetWire(BudgetRow r) => {
+  'id': r.id,
+  'category_id': r.categoryId,
+  'month': r.month,
+  'limit_amount': centsToJson(r.limitAmountCents),
+  'alert_threshold': r.alertThreshold,
+  'created_at': r.createdAt,
+  'updated_at': r.updatedAt,
+  'deleted_at': r.deletedAt,
+};
+
+Map<String, Object?> receiptWire(ReceiptRow r) => {
+  'id': r.id,
+  'transaction_id': r.transactionId,
+  'storage_path': r.storagePath,
+  'merchant': r.merchant,
+  'extracted_date': r.extractedDate,
+  'extracted_total': _centsJsonOrNull(r.extractedTotalCents),
+  'ocr_status': r.ocrStatus,
+  'created_at': r.createdAt,
+  'updated_at': r.updatedAt,
+  'deleted_at': r.deletedAt,
+};
+
+Map<String, Object?> receiptItemWire(ReceiptItemRow r) => {
+  'id': r.id,
+  'receipt_id': r.receiptId,
+  'name': r.name,
+  'quantity': r.quantity == null ? null : quantityToJson(r.quantity!),
+  'price': centsToJson(r.priceCents),
+  'category_id': r.categoryId,
+  'created_at': r.createdAt,
+  'updated_at': r.updatedAt,
+  'deleted_at': r.deletedAt,
+};
+
+Map<String, Object?> savingsSuggestionWire(SavingsSuggestionRow r) => {
+  'id': r.id,
+  'title': r.title,
+  'description': r.description,
+  'suggestion_type': r.suggestionType,
+  'category_id': r.categoryId,
+  'estimated_saving': centsToJson(r.estimatedSavingCents),
+  'period': r.period,
+  'status': r.status,
+  'created_at': r.createdAt,
+  'updated_at': r.updatedAt,
+  'deleted_at': r.deletedAt,
+};
+
+num? _centsJsonOrNull(int? cents) => cents == null ? null : centsToJson(cents);
+
 DateTime? _dateTimeOrNull(String? value) =>
     value == null ? null : parseTimestamp(value);
 

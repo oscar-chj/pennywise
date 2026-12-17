@@ -29,10 +29,12 @@ class ReceiptItemRepository with RemotePush {
     _db.receiptItems,
   )..where((t) => t.id.equals(id) & t.deletedAt.isNull())).getSingleOrNull();
 
-  Future<void> _markSynced(List<String> ids) async {
-    await (_db.update(_db.receiptItems)..where((t) => t.id.isIn(ids))).write(
-      const ReceiptItemsCompanion(syncStatus: Value('synced')),
-    );
+  Future<void> _markSynced(List<String> ids, String sentTs) async {
+    if (ids.isEmpty) return;
+    await (_db.update(_db.receiptItems)..where(
+          (t) => t.id.isIn(ids) & t.updatedAt.equals(sentTs),
+        ))
+        .write(const ReceiptItemsCompanion(syncStatus: Value('synced')));
   }
 
   /// Bulk insert from AI or manual entry. Ownership is checked through the
@@ -75,30 +77,15 @@ class ReceiptItemRepository with RemotePush {
     await _db.batch((b) => b.insertAll(_db.receiptItems, companions));
 
     final ids = items.map((i) => i.id).toList();
-    await push(
-      () => _remote.insertAll([
-        for (final item in items)
-          {
-            'id': item.id,
-            'receipt_id': receiptId,
-            'name': item.name.trim(),
-            'quantity': item.quantity == null
-                ? null
-                : quantityToJson(item.quantity!),
-            'price': centsToJson(item.priceCents),
-            'category_id': item.categoryId,
-            'created_at': now,
-            'updated_at': now,
-          },
-      ]),
-      () => _markSynced(ids),
-    );
-
     final rows =
         await (_db.select(_db.receiptItems)
               ..where((t) => t.id.isIn(ids))
               ..orderBy([(t) => OrderingTerm.asc(t.createdAt)]))
             .get();
+    await push(
+      () => _remote.insertAll([for (final row in rows) receiptItemWire(row)]),
+      () => _markSynced(ids, now),
+    );
     return rows.map((r) => r.domain).toList();
   }
 
@@ -154,7 +141,10 @@ class ReceiptItemRepository with RemotePush {
     await (_db.update(
       _db.receiptItems,
     )..where((t) => t.id.equals(id))).write(companion);
-    await push(() => _remote.patch(id, changes), () => _markSynced([id]));
+    await push(
+      () => _remote.patch(id, changes),
+      () => _markSynced([id], now),
+    );
     return (await _local(id))!.domain;
   }
 
@@ -171,7 +161,7 @@ class ReceiptItemRepository with RemotePush {
     );
     await push(
       () => _remote.patch(id, {'deleted_at': now, 'updated_at': now}),
-      () => _markSynced([id]),
+      () => _markSynced([id], now),
     );
   }
 }

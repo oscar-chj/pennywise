@@ -33,9 +33,11 @@ class SavingsRepository with RemotePush {
           ))
           .getSingleOrNull();
 
-  Future<void> _markSynced(List<String> ids) async {
+  Future<void> _markSynced(List<String> ids, String sentTs) async {
     if (ids.isEmpty) return;
-    await (_db.update(_db.savingsSuggestions)..where((t) => t.id.isIn(ids)))
+    await (_db.update(_db.savingsSuggestions)..where(
+          (t) => t.id.isIn(ids) & t.updatedAt.equals(sentTs),
+        ))
         .write(const SavingsSuggestionsCompanion(syncStatus: Value('synced')));
   }
 
@@ -74,29 +76,17 @@ class SavingsRepository with RemotePush {
     await _db.batch((b) => b.insertAll(_db.savingsSuggestions, companions));
 
     final ids = items.map((i) => i.id).toList();
-    await push(
-      () => _remote.insertAll([
-        for (final item in items)
-          {
-            'id': item.id,
-            'title': item.title.trim(),
-            'description': item.description.trim(),
-            'suggestion_type': item.type.wire,
-            'category_id': item.categoryId,
-            'estimated_saving': centsToJson(item.estimatedSavingCents),
-            'period': item.period.wire,
-            'created_at': now,
-            'updated_at': now,
-          },
-      ]),
-      () => _markSynced(ids),
-    );
-
     final rows =
         await (_db.select(_db.savingsSuggestions)
               ..where((t) => t.id.isIn(ids))
               ..orderBy([(t) => OrderingTerm.desc(t.estimatedSavingCents)]))
             .get();
+    await push(
+      () => _remote.insertAll([
+        for (final row in rows) savingsSuggestionWire(row),
+      ]),
+      () => _markSynced(ids, now),
+    );
     return rows.map((r) => r.domain).toList();
   }
 
@@ -133,7 +123,7 @@ class SavingsRepository with RemotePush {
     );
     await push(
       () => _remote.patch(id, {'status': status.wire, 'updated_at': now}),
-      () => _markSynced([id]),
+      () => _markSynced([id], now),
     );
     return (await _local(id))!.domain;
   }
@@ -155,7 +145,7 @@ class SavingsRepository with RemotePush {
     );
     await push(
       () => _remote.patch(id, {'deleted_at': now, 'updated_at': now}),
-      () => _markSynced([id]),
+      () => _markSynced([id], now),
     );
   }
 
@@ -183,7 +173,7 @@ class SavingsRepository with RemotePush {
         'deleted_at': now,
         'updated_at': now,
       }),
-      () => _markSynced(ids),
+      () => _markSynced(ids, now),
     );
   }
 

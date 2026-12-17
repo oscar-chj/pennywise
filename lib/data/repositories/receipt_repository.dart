@@ -43,10 +43,11 @@ class ReceiptRepository with RemotePush {
           ))
           .getSingleOrNull();
 
-  Future<void> _markSynced(String id) async {
-    await (_db.update(_db.receipts)..where((t) => t.id.equals(id))).write(
-      const ReceiptsCompanion(syncStatus: Value('synced')),
-    );
+  Future<void> _markSynced(String id, String sentTs) async {
+    await (_db.update(_db.receipts)..where(
+          (t) => t.id.equals(id) & t.updatedAt.equals(sentTs),
+        ))
+        .write(const ReceiptsCompanion(syncStatus: Value('synced')));
   }
 
   /// Offline-safe: only the row is created; the image follows with
@@ -72,22 +73,17 @@ class ReceiptRepository with RemotePush {
           ),
         );
 
+    final row = (await _local(id))!;
     await push(
-      () => _remote.insert({
-        'id': id,
-        'transaction_id': transactionId,
-        'ocr_status': OcrStatus.none.wire,
-        'created_at': timestamp(now),
-        'updated_at': timestamp(now),
-      }),
-      () => _markSynced(id),
+      () => _remote.insert(receiptWire(row)),
+      () => _markSynced(id, row.updatedAt),
     );
 
-    return (await _local(id))!.domain;
+    return row.domain;
   }
 
-  /// Uploads, then records `storage_path` and a fresh `updated_at` so the
-  /// change wins last-write-wins sync.
+  /// Uploads, then records `storage_path` and marks the row pending. The
+  /// server stamps `updated_at`; there is no client-side clock comparison.
   Future<Receipt> uploadReceiptImage({
     required String id,
     required String localPath,
@@ -115,7 +111,7 @@ class ReceiptRepository with RemotePush {
     );
     await push(
       () => _remote.patch(id, {'storage_path': storagePath, 'updated_at': now}),
-      () => _markSynced(id),
+      () => _markSynced(id, now),
     );
 
     return (await _local(id))!.domain;
@@ -177,7 +173,7 @@ class ReceiptRepository with RemotePush {
         'transaction_id': transactionId,
         'updated_at': now,
       }),
-      () => _markSynced(id),
+      () => _markSynced(id, now),
     );
 
     return (await _local(id))!.domain;
@@ -229,7 +225,7 @@ class ReceiptRepository with RemotePush {
     await (_db.update(
       _db.receipts,
     )..where((t) => t.id.equals(id))).write(companion);
-    await push(() => _remote.patch(id, changes), () => _markSynced(id));
+    await push(() => _remote.patch(id, changes), () => _markSynced(id, now));
     return (await _local(id))!.domain;
   }
 
@@ -275,11 +271,13 @@ class ReceiptRepository with RemotePush {
       },
       () async {
         await _db.transaction(() async {
-          await (_db.update(_db.receipts)..where((t) => t.id.equals(id))).write(
-            const ReceiptsCompanion(syncStatus: Value('synced')),
-          );
-          await (_db.update(_db.receiptItems)
-                ..where((t) => t.receiptId.equals(id)))
+          await (_db.update(_db.receipts)..where(
+                (t) => t.id.equals(id) & t.updatedAt.equals(now),
+              ))
+              .write(const ReceiptsCompanion(syncStatus: Value('synced')));
+          await (_db.update(_db.receiptItems)..where(
+                (t) => t.receiptId.equals(id) & t.updatedAt.equals(now),
+              ))
               .write(const ReceiptItemsCompanion(syncStatus: Value('synced')));
         });
       },

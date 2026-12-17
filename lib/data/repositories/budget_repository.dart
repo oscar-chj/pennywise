@@ -55,10 +55,11 @@ class BudgetRepository with RemotePush {
     return q.getSingleOrNull();
   }
 
-  Future<void> _markSynced(String id) async {
-    await (_db.update(_db.budgets)..where((t) => t.id.equals(id))).write(
-      const BudgetsCompanion(syncStatus: Value('synced')),
-    );
+  Future<void> _markSynced(String id, String sentTs) async {
+    await (_db.update(_db.budgets)..where(
+          (t) => t.id.equals(id) & t.updatedAt.equals(sentTs),
+        ))
+        .write(const BudgetsCompanion(syncStatus: Value('synced')));
   }
 
   Future<Budget> createBudget({
@@ -92,20 +93,13 @@ class BudgetRepository with RemotePush {
           ),
         );
 
+    final row = (await _local(id))!;
     await push(
-      () => _remote.insert({
-        'id': id,
-        'category_id': categoryId,
-        'month': key,
-        'limit_amount': centsToJson(limitAmountCents),
-        'alert_threshold': alertThreshold,
-        'created_at': timestamp(now),
-        'updated_at': timestamp(now),
-      }),
-      () => _markSynced(id),
+      () => _remote.insert(budgetWire(row)),
+      () => _markSynced(id, row.updatedAt),
     );
 
-    return (await _local(id))!.domain;
+    return row.domain;
   }
 
   Future<List<Budget>> getBudgets({required DateTime month}) async {
@@ -179,7 +173,10 @@ class BudgetRepository with RemotePush {
     await (_db.update(
       _db.budgets,
     )..where((t) => t.id.equals(id))).write(companion);
-    await push(() => _remote.patch(id, changes), () => _markSynced(id));
+    await push(
+      () => _remote.patch(id, changes),
+      () => _markSynced(id, timestamp(now)),
+    );
     return (await _local(id))!.domain;
   }
 
@@ -195,7 +192,7 @@ class BudgetRepository with RemotePush {
     );
     await push(
       () => _remote.patch(id, {'deleted_at': now, 'updated_at': now}),
-      () => _markSynced(id),
+      () => _markSynced(id, now),
     );
   }
 
