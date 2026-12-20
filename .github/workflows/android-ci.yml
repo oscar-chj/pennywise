@@ -41,6 +41,9 @@ jobs:
         with:
           packages: 'platform-tools'
 
+      - name: Fix Android SDK permissions
+        run: sudo chown -R "$(id -u):$(id -g)" "$ANDROID_HOME"
+
       - name: Cache Android SDK components
         id: android-sdk-cache
         uses: actions/cache@v4
