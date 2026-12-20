@@ -27,6 +27,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
+          cache: 'gradle'
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -40,7 +41,18 @@ jobs:
         with:
           packages: 'platform-tools'
 
+      - name: Cache Android SDK components
+        id: android-sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.ANDROID_HOME }}/platforms/android-36
+            ${{ env.ANDROID_HOME }}/build-tools/36.0.0
+            ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
+          key: ${{ runner.os }}-android-sdk-36-build-tools-36.0.0-ndk-28.2.13676358
+
       - name: Install Android SDK components
+        if: steps.android-sdk-cache.outputs.cache-hit != 'true'
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
       
       - name: Install dependencies
