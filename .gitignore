@@ -11,6 +11,12 @@
 .svn/
 .swiftpm/
 migrate_working_dir/
+*.md
+!README.md
+!BACKEND.md
+!FRONTEND-HANDOFF.md
+.ignore
+node_modules/
 
 # IntelliJ related
 *.iml

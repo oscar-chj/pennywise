@@ -1,11 +1,33 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-void main() {
-  runApp(const MyApp());
+import 'data/local/app_database.dart';
+import 'services/app_services.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  const url = String.fromEnvironment('SUPABASE_URL');
+  const anonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
+  if (url.isEmpty || anonKey.isEmpty) {
+    throw StateError(
+      'Run with --dart-define=SUPABASE_URL=... and '
+      '--dart-define=SUPABASE_ANON_KEY=...',
+    );
+  }
+
+  await Supabase.initialize(url: url, publishableKey: anonKey);
+  final services = AppServices(
+    db: AppDatabase(),
+    client: Supabase.instance.client,
+  );
+  runApp(MyApp(services: services));
 }
 
 class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+  const MyApp({super.key, this.services});
+
+  final AppServices? services;
 
   // This widget is the root of your application.
   @override
